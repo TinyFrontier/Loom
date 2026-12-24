@@ -1,0 +1,37 @@
+name: Linux check
+on:
+  push:
+    branches: [linux-check]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-ffmpeg
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config x11-apps xvfb
+          curl --fail --silent --show-error --location --compressed https://www.swift.org/keys/all-keys.asc | gpg --batch --import -
+      - uses: swift-actions/setup-swift@v3
+        with:
+          swift-version: '6.2.3'
+      - name: Native half
+        working-directory: Devkit/gpui
+        env:
+          CARGO_PROFILE_RELEASE_LTO: 'off'
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
+        run: cargo rustc --release --locked --lib --crate-type cdylib --features capture -- -C link-arg=-Wl,-soname,libloom_gpui.so
+      - name: Build tests
+        working-directory: Devkit/desktop
+        run: LOOM_HOST_LIBRARY=$PWD/../gpui/target/release swift build --build-tests
+      - name: Desktop tests
+        working-directory: Devkit/desktop
+        run: |
+          export LOOM_HOST_LIBRARY=$PWD/../gpui/target/release
+          for part in '[A-C]' '[D-G]' '[H-L]' '[M-P]' '[Q-S]' '[T-Z]'; do
+            swift test --skip-build --filter "LoomDesktopTests\.$part" > log 2>&1 || status=1
+            grep -E "error:|Executed|Fatal" log | sort -u | head -60
+          done
+          exit ${status:-0}
