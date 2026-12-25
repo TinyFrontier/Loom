@@ -40,7 +40,8 @@ jobs:
           swift-build: 6.2.3-RELEASE
       - name: Build tests
         if: matrix.part != 'native'
-        run: MSYS2_ARG_CONV_EXCL=/STACK: swift build --build-tests -Xlinker /STACK:8388608 > build.log 2>&1 || { tail -60 build.log; exit 1; }
+        run: |
+          MSYS2_ARG_CONV_EXCL=/STACK: swift build --build-tests -Xlinker /STACK:8388608 > build.log 2>&1 || { tail -60 build.log; exit 1; }
       - name: Core and portable tests
         if: matrix.part != 'native'
         shell: python {0}
