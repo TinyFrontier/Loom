@@ -1,22 +1,21 @@
-name: Fractional frames
+name: Fractional frames on Windows
 on:
   push:
     branches: [ci-fractional]
 permissions:
   contents: read
 jobs:
-  desktop:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
+  windows:
+    name: Windows, ${{ matrix.part }}, ${{ matrix.side.name }}
+    runs-on: windows-latest
+    timeout-minutes: 170
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: 'Linux, desktop', os: ubuntu-24.04, ref: '', parts: '[AB] C D[a-n] D[o-z] E F [GH] [I-O] P [QR] S[a-h] S[i-z] T [U-Z]' }
-          - { name: 'Windows, desktop', os: windows-latest, ref: '', parts: '[AB] C D[a-n] D[o-z] E F [GH] [I-O] P [QR] S[a-h] S[i-z] T [U-Z]' }
-          - { name: 'Windows, main cd2c40fe5', os: windows-latest, ref: cd2c40fe55f918732af693747193eb2f10961d76, parts: 'ClipTests GlyphRangeTests FieldTests' }
-          - { name: 'Linux, core and portable', os: ubuntu-24.04, ref: '', parts: '' }
+        part: [core and portable, native]
+        side:
+          - { name: main cd2c40fe, ref: cd2c40fe55f918732af693747193eb2f10961d76 }
+          - { name: change 7dfed8a0, ref: 7dfed8a08d832340cc9c434ff221ca5f5a89ab11 }
     defaults:
       run:
         shell: bash
@@ -24,74 +23,53 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ matrix.ref }}
+          ref: ${{ matrix.side.ref }}
       - uses: ./.github/actions/setup-ffmpeg
-      - if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y imagemagick libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config x11-apps xvfb
-          curl --fail --silent --show-error --location --compressed https://www.swift.org/keys/all-keys.asc | gpg --batch --import -
-      - uses: swift-actions/setup-swift@v3
-        if: runner.os == 'Linux'
-        with:
-          swift-version: '6.2.3'
-      - uses: compnerd/gha-setup-swift@main
-        if: runner.os == 'Windows'
-        with:
-          swift-version: swift-6.2.3-release
-          swift-build: 6.2.3-RELEASE
-      - name: Native half
-        if: matrix.parts != ''
-        working-directory: Devkit/gpui
-        env:
-          CARGO_PROFILE_RELEASE_LTO: 'off'
-          CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
-        run: |
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            cargo rustc --release --locked --lib --crate-type cdylib --features capture
-            cp target/release/loom_gpui.dll.lib target/release/loom_gpui.lib
-            cygpath -w "$PWD/target/release" >> "$GITHUB_PATH"
-            echo "LOOM_HOST_LIBRARY=$(cygpath -m "$PWD/target/release")" >> "$GITHUB_ENV"
-          else
-            cargo rustc --release --locked --lib --crate-type cdylib --features capture -- -C link-arg=-Wl,-soname,libloom_gpui.so
-            echo "LOOM_HOST_LIBRARY=$PWD/target/release" >> "$GITHUB_ENV"
-          fi
-      - name: Build tests
-        if: matrix.parts != ''
-        working-directory: Devkit/desktop
-        run: swift build --build-tests
-      - name: Desktop tests
-        if: matrix.parts != ''
-        working-directory: Devkit/desktop
-        run: |
-          set +e
-          set -f
-          for part in ${{ matrix.parts }}; do
-            swift test --skip-build --filter "LoomDesktopTests\.$part" > log 2>&1 || { status=1; echo "failed: $part"; tail -5 log; }
-            grep -aE "error:|Executed|Fatal" log | sort -u | tail -60
-          done
-          exit ${status:-0}
-      - name: Fractional frames without effects
-        if: always() && matrix.parts != '' && matrix.ref == ''
-        working-directory: Devkit/desktop
-        env:
-          LOOM_HOST_EFFECTS: '0'
-        run: swift test --skip-build --filter 'LoomDesktopTests\.FractionalFrameTests'
+        if: matrix.part == 'native'
       - name: Native tests
-        if: matrix.name == 'Linux, desktop'
+        if: matrix.part == 'native'
         working-directory: Devkit/gpui
         env:
           CARGO_PROFILE_RELEASE_LTO: 'off'
           CARGO_PROFILE_RELEASE_OPT_LEVEL: '1'
         run: cargo test --release --locked --lib --features capture desktop::stage
+      - uses: compnerd/gha-setup-swift@main
+        if: matrix.part != 'native'
+        with:
+          swift-version: swift-6.2.3-release
+          swift-build: 6.2.3-RELEASE
+      - name: Build tests
+        if: matrix.part != 'native'
+        run: MSYS2_ARG_CONV_EXCL=/STACK: swift build --build-tests -Xlinker /STACK:8388608 > build.log 2>&1 || { tail -60 build.log; exit 1; }
       - name: Core and portable tests
-        if: matrix.parts == ''
+        if: matrix.part != 'native'
+        shell: python {0}
         run: |
-          set +e
-          set -f
-          swift build --build-tests > build.log 2>&1 || { tail -60 build.log; exit 1; }
-          for part in 'LoomUIPortableTests\.[A-F]' 'LoomUIPortableTests\.[G-O]' 'LoomUIPortableTests\.P[a-n]' 'LoomUIPortableTests\.P[o-z]' 'LoomUIPortableTests\.[Q-S]' 'LoomUIPortableTests\.[T-Z]' 'LoomTests\.L' 'LoomTests\.R' 'LoomTests\.U' 'LoomTests\.Docs'; do
-            swift test --skip-build --filter "$part" > log 2>&1 || { status=1; echo "failed: $part"; tail -30 log; }
-            grep -aE "error:|Executed|Fatal" log | sort -u | tail -40
-          done
-          exit ${status:-0}
+          import re, subprocess, sys
+          sys.stdout.reconfigure(encoding='utf-8')
+          def swift(*a):
+              r = subprocess.run(['swift', 'test', *a, '-Xlinker', '/STACK:8388608'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+              return r.returncode, r.stdout.decode('utf-8', 'replace')
+          code, out = swift('list', '--skip-build')
+          tests = [l.strip() for l in out.splitlines() if re.match(r'(LoomTests|LoomUIPortableTests)\.\w+/', l)]
+          if not tests: print(code, out[-3000:]); sys.exit(1)
+          classes = {}
+          for t in tests: classes.setdefault(tuple(t.split('/')[0].split('.', 1)), []).append(t)
+          batches = []
+          for (module, name), names in sorted(classes.items()):
+              size = sum(len(n) + 1 for n in names)
+              if not batches or batches[-1][0] != module or batches[-1][2] + size > 20000: batches.append([module, [], 0])
+              batches[-1][1].append(name); batches[-1][2] += size
+          print('LISTED', len(tests), 'tests in', len(classes), 'classes,', len(batches), 'batches', flush=True)
+          ran = skipped = 0; failed = set(); broken = []
+          for module, names, _ in batches:
+              code, out = swift('--skip-build', '--filter', '^' + module + r'\.(' + '|'.join(names) + ')/')
+              done = re.findall(r"Test Case '([\w.]+)' (passed|failed|skipped)", out) or re.findall(r"Test Case '-?\[?([\w. ]+)\]?' (passed|failed|skipped)", out)
+              ran += len(done); skipped += sum(s == 'skipped' for _, s in done)
+              bad = {n for n, s in done if s == 'failed'}; failed |= bad
+              for l in sorted({l.strip() for l in out.splitlines() if ': error: ' in l or 'Fatal' in l}): print(l[:400])
+              if code and not bad: broken.append(names[0] + '..' + names[-1]); print('BROKEN', broken[-1], code, out[-3000:])
+              print('BATCH', module, names[0], names[-1], len(done), 'of', sum(len(classes[module, n]) for n in names), 'exit', code, flush=True)
+          print('RESULT ran', ran, 'of', len(tests), 'skipped', skipped, 'failed', len(failed), 'broken batches', len(broken))
+          for n in sorted(failed): print('FAILED', n)
+          sys.exit(bool(failed or broken))
