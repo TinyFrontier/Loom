@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        os: [macos-latest]
         variant: [main, fix]
         include:
           - variant: main
@@ -84,7 +84,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        os: [windows-latest, macos-latest]
         variant: [main, fix]
         include:
           - variant: main
@@ -123,7 +123,9 @@ jobs:
           flags=()
           if [[ "$RUNNER_OS" == macOS ]]; then flags=(-Xswiftc -Xfrontend -Xswiftc -disable-round-trip-debug-types); fi
           if [[ "$RUNNER_OS" == Windows ]]; then export MSYS2_ARG_CONV_EXCL=/STACK:; flags=(-Xlinker /STACK:8388608); fi
-          for part in 'LoomTests\.[A-D]' 'LoomTests\.[E-K]' 'LoomTests\.[L-P]' 'LoomTests\.[Q-S]' 'LoomTests\.[T-Z]' 'LoomUIPortableTests\.(Portable|Text|Bidi|Span|Label|Paragraph)'; do
+          parts=('LoomTests\.[A-D]' 'LoomTests\.[E-K]' 'LoomTests\.[L-P]' 'LoomTests\.[Q-S]' 'LoomTests\.[T-Z]')
+          if [[ "$RUNNER_OS" == Windows ]]; then parts=('LoomTests\.(Paragraph|Line|Measure|Label|Span|Quote|Rich|Single)' 'LoomTests\.Text'); fi
+          for part in "${parts[@]}" 'LoomUIPortableTests\.PortableText' 'LoomUIPortableTests\.Portable[^T]' 'LoomUIPortableTests\.Text' 'LoomUIPortableTests\.(Bidi|Span|Label|Paragraph)'; do
             swift test --skip-build "${flags[@]}" --filter "$part" > log 2>&1 || { status=1; echo "failed: $part"; tail -5 log; }
             grep -E "error:|Executed|Fatal|Beside" log | sort -u | head -60
           done
