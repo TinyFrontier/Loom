@@ -125,7 +125,7 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then export MSYS2_ARG_CONV_EXCL=/STACK:; flags=(-Xlinker /STACK:8388608); fi
           parts=('LoomTests\.[A-D]' 'LoomTests\.[E-K]' 'LoomTests\.[L-P]' 'LoomTests\.[Q-S]' 'LoomTests\.[T-Z]')
           if [[ "$RUNNER_OS" == Windows ]]; then parts=('LoomTests\.(Paragraph|Line|Measure|Label|Span|Quote|Rich|Single)' 'LoomTests\.Text'); fi
-          for part in "${parts[@]}" 'LoomUIPortableTests\.PortableText' 'LoomUIPortableTests\.Portable[^T]' 'LoomUIPortableTests\.Text' 'LoomUIPortableTests\.(Bidi|Span|Label|Paragraph)'; do
+          for part in "${parts[@]}" 'LoomUIPortableTests\.PortableT' 'LoomUIPortableTests\.Portable[A-F]' 'LoomUIPortableTests\.Portable[G-R]' 'LoomUIPortableTests\.Portable[SU-Z]' 'LoomUIPortableTests\.Text' 'LoomUIPortableTests\.(Bidi|Span|Label|Paragraph)'; do
             swift test --skip-build "${flags[@]}" --filter "$part" > log 2>&1 || { status=1; echo "failed: $part"; tail -5 log; }
             grep -E "error:|Executed|Fatal|Beside" log | sort -u | head -60
           done
