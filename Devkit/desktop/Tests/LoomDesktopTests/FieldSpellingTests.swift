@@ -27,7 +27,7 @@ final class FieldSpellingTests: DesktopTextTestCase {
         Screen.speller = try speller ?? checker()
         let source = "state text = \"\"\nVStack { TextField(\"Message\", text: $text).id(\"name\")\(modifiers).frame(\(width)height: 90); TextField(\"Other\").id(\"other\") }"
         let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:])
-        draw(screen)
+        try host(screen, size)
         XCTAssertTrue(screen.focus(on: "name"))
         draw(screen)
         return (screen, try XCTUnwrap(screen.painter.field))
@@ -258,7 +258,7 @@ final class FieldSpellingTests: DesktopTextTestCase {
             type("wrold ", screen, field)
             XCTAssertEqual(field.spelling.marks, [], modifiers)
             XCTAssertEqual(asked, 0, modifiers)
-            XCTAssertEqual(try menu(screen, field, at: 2).rows.first?.command, .undo, modifiers)
+            XCTAssertEqual(try menu(screen, field, at: 2).commands.first, .undo, modifiers)
         }
     }
 
@@ -331,7 +331,7 @@ final class FieldSpellingTests: DesktopTextTestCase {
         let (screen, field) = try open(speller: checker(work: { find, done in answers.append { done(find()) } }))
         type("hello wrold ", screen, field)
         let waiting = try menu(screen, field, at: 8)
-        XCTAssertFalse(waiting.isReady)
+        XCTAssertEqual(waiting.commands, [])
         XCTAssertEqual(answers.count, 1)
         XCTAssertGreaterThan(screen.accessNodes().filter { $0.role != .menuItem }.count, 0)
         XCTAssertEqual(screen.accessNodes().filter { $0.role == .menuItem }.count, 0)
@@ -339,14 +339,13 @@ final class FieldSpellingTests: DesktopTextTestCase {
         for key in ["down", "return", "space"] { screen.key(key, modifiers: 0) }
         draw(screen)
         XCTAssertEqual(field.edit.text, "hello wrold ")
-        XCTAssertEqual(screen.openMenu?.isReady, false)
+        XCTAssertEqual(screen.openMenu?.commands, [])
         answers.removeFirst()()
         draw(screen)
         let menu = try XCTUnwrap(screen.openMenu)
-        XCTAssertTrue(menu.isReady)
-        XCTAssertNil(menu.selected)
-        XCTAssertEqual(menu.rows.first?.command, .guess("world"))
-        XCTAssertGreaterThan(screen.accessNodes().filter { $0.role == .menuItem }.count, 5)
+        XCTAssertNil(screen.selectedCommand)
+        XCTAssertEqual(menu.commands.first, .guess("world"))
+        XCTAssertGreaterThan(try XCTUnwrap(screen.rows).accessNodes().filter { $0.role == .menuItem }.count, 5)
         screen.choose(.guess("world"))
         XCTAssertEqual(field.edit.text, "hello world ")
     }
@@ -359,10 +358,9 @@ final class FieldSpellingTests: DesktopTextTestCase {
         screen.key("escape", modifiers: 0)
         draw(screen)
         XCTAssertNil(screen.openMenu)
-        XCTAssertNil(screen.closingMenu)
         _ = try menu(screen, field, at: 14)
         answers.removeFirst()()
-        XCTAssertEqual(screen.openMenu?.isReady, false)
+        XCTAssertEqual(screen.openMenu?.commands, [])
         answers.removeFirst()()
         XCTAssertEqual(screen.openMenu?.misspelling?.word, "teh")
         screen.key("escape", modifiers: 0)
@@ -403,11 +401,9 @@ final class FieldSpellingTests: DesktopTextTestCase {
         let (screen, field) = try open()
         type("hello wrold ", screen, field)
         let menu = try menu(screen, field, at: 8)
-        XCTAssertEqual(menu.rows.first?.command, .guess("world"))
-        XCTAssertEqual(menu.rows.map(\.command).suffix(7), EditMenu.Command.editing[...])
-        let row = try XCTUnwrap(menu.rows.first).frame
-        XCTAssertEqual(menu.command(at: CGPoint(x: row.midX, y: row.midY)), .guess("world"))
-        screen.choose(.guess("world"))
+        XCTAssertEqual(menu.commands.first, .guess("world"))
+        XCTAssertEqual(menu.commands.suffix(7), EditMenu.Command.editing[...])
+        try screen.pick(.guess("world"))
         draw(screen)
         XCTAssertEqual(field.edit.text, "hello world ")
         XCTAssertEqual(field.spelling.marks, [])
@@ -421,23 +417,23 @@ final class FieldSpellingTests: DesktopTextTestCase {
         let (screen, field) = try open()
         screen.environment.fallback = DefaultEnvironment(strings: ["VoiceOver.Common.Undo": "Отменить", "uRl-iY-unG.title": "Вырезать", "Ruw-6m-B2m.title": "Выделить весь текст этого поля"])
         type("hello wrold ", screen, field)
-        let menu = try menu(screen, field, at: 8), words = ["world", "worlds", "Ignore Spelling", "Learn Spelling", "Отменить", "Redo", "Вырезать", "Copy", "Paste", "Delete", "Выделить весь текст этого поля"]
-        XCTAssertEqual(screen.accessNodes().map(\.label), words)
-        XCTAssertGreaterThan(menu.frame.width, 160)
+        _ = try menu(screen, field, at: 8)
+        let words = ["world", "worlds", "Ignore Spelling", "Learn Spelling", "Отменить", "Redo", "Вырезать", "Copy", "Paste", "Delete", "Выделить весь текст этого поля"]
+        XCTAssertEqual(screen.rows?.accessNodes().map(\.label), words)
     }
 
     func testTheMenuOfASelectedWordOffersCorrections() throws {
         let (screen, field) = try open()
         type("hello wrold ", screen, field)
         field.edit.select(6..<11)
-        XCTAssertEqual(try menu(screen, field, at: 8).rows.first?.command, .guess("world"))
+        XCTAssertEqual(try menu(screen, field, at: 8).commands.first, .guess("world"))
     }
 
     func testIgnoreAndLearnTakeTheMarkAway() throws {
         for command in [EditMenu.Command.ignoreSpelling, .learnSpelling] {
             let (screen, field) = try open()
             type("wrold hello ", screen, field)
-            XCTAssertTrue(try menu(screen, field, at: 2).rows.contains { $0.command == command })
+            XCTAssertTrue(try menu(screen, field, at: 2).commands.contains(command))
             screen.choose(command)
             draw(screen)
             XCTAssertEqual(field.edit.text, "wrold hello ")
@@ -449,17 +445,15 @@ final class FieldSpellingTests: DesktopTextTestCase {
         let (screen, field) = try open()
         type("hello wrold ", screen, field)
         let menu = try menu(screen, field, at: 2)
-        XCTAssertEqual(menu.rows.map(\.command), EditMenu.Command.editing)
-        XCTAssertEqual(menu.frame.width, EditMenu.width)
+        XCTAssertEqual(menu.commands, EditMenu.Command.editing)
     }
 
     func testNoGuessesCannotBeChosen() throws {
         let (screen, field) = try open()
         type("qqqqqqqq hello ", screen, field)
-        let menu = try menu(screen, field, at: 3), row = try XCTUnwrap(menu.rows.first)
-        XCTAssertEqual(row.command, .noGuesses)
-        XCTAssertNil(menu.command(at: CGPoint(x: row.frame.midX, y: row.frame.midY)))
-        screen.choose(.noGuesses)
+        XCTAssertEqual(try menu(screen, field, at: 3).commands.first, .noGuesses)
+        try screen.pick(.noGuesses)
+        XCTAssertNotNil(screen.openMenu)
         XCTAssertEqual(field.edit.text, "qqqqqqqq hello ")
     }
 
@@ -469,16 +463,17 @@ final class FieldSpellingTests: DesktopTextTestCase {
         Screen.speller = LoomSpellingChecker { _, done in done([many]) }
         let small = CGSize(width: 300, height: 360)
         let screen = try Screen(document: LoomCompiler.compile("TextField(\"Message\").id(\"name\").lineLimit(5).frame(width: 300, height: 90)"), title: "", size: small, state: [:])
-        screen.frame(small, scale: 1, time: 0)
+        try host(screen, small)
         XCTAssertTrue(screen.focus(on: "name"))
         let field = try XCTUnwrap(screen.painter.field)
         for letter in "wazd " { screen.edit(0, session: field.session, range: nil, text: String(letter), selected: nil) }
         screen.frame(small, scale: 1, time: 0)
         screen.down(CGPoint(x: 20, y: 14), button: 1, clicks: 1, modifiers: 0)
-        let menu = try XCTUnwrap(screen.openMenu), last = try XCTUnwrap(menu.rows.last)
-        XCTAssertEqual(last.command, .selectAll)
-        XCTAssertLessThanOrEqual(last.frame.maxY, small.height)
-        XCTAssertGreaterThan(menu.rows.count, EditMenu.Command.editing.count + 2)
+        let menu = try XCTUnwrap(screen.openMenu)
+        XCTAssertEqual(menu.commands.last, .selectAll)
+        try pressKey("up")
+        XCTAssertLessThanOrEqual(try screen.middle(.selectAll).y, small.height)
+        XCTAssertGreaterThan(menu.commands.count, EditMenu.Command.editing.count + 2)
     }
 }
 #endif
