@@ -1852,7 +1852,7 @@ public final class DesktopStage: LoomWindowSystem {
     }
 
     public func takesKey(_ name: String, modifiers: UInt32) -> Bool {
-        guard !screen.showsMenu else { return false }
+        if screen.showsMenu { return !screen.awaitsMenu && key(.keyDown, name, modifiers: modifiers).map(window.send) == true }
         if name == "tab", modifiers & 14 == 0, !isTyping, !screen.editing, entersPane(back: modifiers & 1 != 0) { return true }
         guard let event = offeredKey ?? key(.keyDown, name, modifiers: modifiers) else { return false }
         if !holdsText { window.applyResponder(for: event) }
@@ -1879,7 +1879,7 @@ public final class DesktopStage: LoomWindowSystem {
     }
 
     private var menuHearsText: Bool {
-        LoomMenuPresenter.isShown && !screen.showsMenu && editing?.input.markedRange.location ?? NSNotFound == NSNotFound
+        LoomMenuPresenter.isShown && editing?.input.markedRange.location ?? NSNotFound == NSNotFound
             && RenderWindows.current.screen?.isComposingText != true && typing?.text.composed.isEmpty != false
     }
 
@@ -1891,7 +1891,7 @@ public final class DesktopStage: LoomWindowSystem {
 
     public func menuTakesText(_ kind: UInt32, _ text: String) -> Bool {
         guard menuHearsText else { return false }
-        if kind == 1 { return true }
+        if kind == 1 { return !screen.showsMenu }
         let isSpace = text == " "
         guard kind == 0 || kind == Screen.repeatedText, isSpace || !LoomMenuNavigation.typed(text).isEmpty else { return false }
         let event = Input(.keyDown, in: window, at: window.mouseLocationOutsideOfEventStream)
@@ -1908,7 +1908,7 @@ public final class DesktopStage: LoomWindowSystem {
     }
 
     public func offersWheel(_ p: CGPoint, dx: Double, dy: Double, modifiers: UInt32 = 0) -> Bool {
-        RenderWindows.current.screen === screen && !screen.showsMenu && window.announce(notch(p, dx: dx, dy: dy, modifiers: modifiers))
+        RenderWindows.current.screen === screen && !screen.awaitsMenu && window.announce(notch(p, dx: dx, dy: dy, modifiers: modifiers))
     }
 
     public func turnsPicture(at p: CGPoint, dx: Double, dy: Double, modifiers: UInt32) -> Bool {
@@ -2074,12 +2074,13 @@ public final class DesktopStage: LoomWindowSystem {
 
     public func takesMouse(_ kind: UInt32, _ p: CGPoint, button: UInt32, clicks: UInt32 = 1, modifiers: UInt32 = 0) -> Bool {
         if kind == 1 { LoomPresentedWindow.presenter?.becameKey(window) }
-        let showsMenu = screen.showsMenu
         switch kind {
-        case 1 where showsMenu:
+        case 1 where screen.awaitsMenu:
             menuPresses.insert(button)
             return false
-        case 1: menuPresses.remove(button)
+        case 1:
+            menuPresses.remove(button)
+            if screen.showsMenu { return window.send(input(kind, p, button: button, clicks: clicks, modifiers: modifiers)) }
         case 2 where menuPresses.remove(button) != nil: return false
         default: break
         }
@@ -2089,7 +2090,7 @@ public final class DesktopStage: LoomWindowSystem {
         if kind == 1, button == 2, pastesSelection(at: p) { return true }
         let pressed = kind == 2 && button == 0 ? editor(window.pressedTextInput) : nil
         defer { pressed.map(offerSelection) }
-        return window.send(input(kind, p, button: button, clicks: clicks, modifiers: modifiers)) && kind < 3 && !showsMenu
+        return window.send(input(kind, p, button: button, clicks: clicks, modifiers: modifiers)) && kind < 3
     }
 
     private func offerSelection(of editor: Editor) {
@@ -2175,7 +2176,7 @@ public final class DesktopStage: LoomWindowSystem {
     }
 
     public func takesScroll(_ p: CGPoint, dx: Double, dy: Double, modifiers: UInt32 = 0) -> Bool {
-        guard !screen.showsMenu else { return false }
+        guard !screen.awaitsMenu else { return false }
         let began = !scrolling
         scrolling = true
         cancelRest()
