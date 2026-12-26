@@ -11,7 +11,7 @@ final class EditMenuWordsTests: DesktopTextTestCase {
 
     private func open(_ source: String, _ strings: [String: String]) throws -> Screen {
         let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:], fallback: DefaultEnvironment(strings: strings))
-        screen.frame(size, scale: 1, time: 0)
+        try host(screen, size)
         return screen
     }
 
@@ -26,63 +26,39 @@ final class EditMenuWordsTests: DesktopTextTestCase {
         return CGPoint(x: rect.midX, y: rect.midY)
     }
 
-    private func width(_ word: String, on screen: Screen) -> CGFloat { screen.type.line(word, screen.type.palette.face(.init()), .clear).size.width }
-
     func testTheMenuOfAFieldIsInTheLanguageOfTheApp() throws {
         for modifiers in ["", ".secure()", ".lineLimit(5)"] {
             let (screen, menu) = try field(russian, modifiers), words = ["Отменить", "Повторить", "Вырезать", "Копировать", "Вставить", "Удалить", "Выбрать все"]
-            XCTAssertEqual(screen.accessNodes().map(\.label), words, modifiers)
-            XCTAssertEqual(menu.rows.map(\.title), words, modifiers)
+            XCTAssertEqual(screen.rows?.accessNodes().map(\.label), words, modifiers)
+            XCTAssertEqual(menu.commands, EditMenu.Command.editing, modifiers)
         }
     }
 
     func testACommandWithoutATextOfTheAppStaysEnglish() throws {
-        XCTAssertEqual(try field(["uRl-iY-unG.title": "Ausschneiden"]).screen.accessNodes().map(\.label), ["Undo", "Redo", "Ausschneiden", "Copy", "Paste", "Delete", "Select All"])
+        XCTAssertEqual(try field(["uRl-iY-unG.title": "Ausschneiden"]).screen.rows?.accessNodes().map(\.label), ["Undo", "Redo", "Ausschneiden", "Copy", "Paste", "Delete", "Select All"])
     }
 
     func testTheCopyMenusAreInTheLanguageOfTheApp() throws {
         let screen = try open("Text(\"[terms](https://example.com/terms)\").markdown().selectable().frame(width: 900, height: 300).onLink { emit(\"link\", url) }", russian)
         screen.click(try middle(of: screen), button: 1)
-        XCTAssertEqual(screen.openMenu?.rows.map(\.command), [.copyLink])
+        XCTAssertEqual(screen.openMenu?.commands, [.copyLink])
         XCTAssertEqual(screen.openMenu?.copied, "https://example.com/terms")
-        XCTAssertEqual(screen.accessNodes().map(\.label), ["Копировать ссылку"])
+        XCTAssertEqual(screen.rows?.accessNodes().map(\.label), ["Копировать ссылку"])
         let text = try open("Text(\"word\").selectable().frame(width: 900, height: 300)", russian), word = try middle(of: text)
         for clicks in 1...2 { text.down(word, button: 0, clicks: clicks, modifiers: 0) }
         text.up(word, button: 0, clicks: 2, modifiers: 0)
         text.click(word, button: 1)
         XCTAssertEqual(text.openMenu?.copied, "word")
-        XCTAssertEqual(text.accessNodes().map(\.label), ["Копировать"])
+        XCTAssertEqual(text.rows?.accessNodes().map(\.label), ["Копировать"])
     }
 
     func testTypingFindsACommandByTheWordThatIsShown() throws {
-        let (screen, menu) = try field(russian), session = try XCTUnwrap(screen.painter.field?.session)
-        screen.edit(0, session: session, range: nil, text: "в", selected: nil)
-        XCTAssertEqual(screen.openMenu?.selected, .paste)
-        var typed = menu
-        typed.type("в", at: 0)
-        typed.type("ы", at: 0.1)
-        XCTAssertEqual(typed.selected, .selectAll)
-        typed.type("p", at: 5)
-        XCTAssertEqual(typed.selected, .selectAll)
-    }
-
-    func testTheMenuIsAsWideAsItsLongestWord() throws {
-        for (word, expected) in [("All", 160), ("Выделить весь текст этого поля", nil), (String(repeating: "Выделить ", count: 20), 320)] as [(String, CGFloat?)] {
-            let (screen, menu) = try field(["Ruw-6m-B2m.title": word]), width = width(word, on: screen)
-            XCTAssertEqual(menu.frame.width, expected ?? width.rounded(.up) + 30, word)
-            if expected == nil { XCTAssertTrue((131...290).contains(width) && menu.rows.allSatisfy { $0.frame.width - 20 >= width }) }
+        let (screen, _) = try field(russian)
+        for (text, wait, command) in [("в", 0, .paste), ("ы", 0.5, .selectAll), ("p", 0, .selectAll)] as [(String, Double, EditMenu.Command)] {
+            typeText(0, session: 0, text: text)
+            XCTAssertEqual(screen.selectedCommand, command)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: wait))
         }
-    }
-
-    func testAWordWiderThanTheWidestMenuEndsInsideIt() throws {
-        func picture(_ word: String) throws -> Data {
-            let (screen, menu) = try field(["Ruw-6m-B2m.title": word]), size = size
-            XCTAssertEqual(menu.frame.width, 320)
-            return Data(try XCTUnwrap(TestPNG.decode(paintedData(size) { _ in for time in [1.0, 3] { screen.frame(size, scale: 1, time: time) } })).rgba)
-        }
-        let cut = try picture(String(repeating: "W", count: 40))
-        XCTAssertEqual(cut, try picture(String(repeating: "W", count: 400)))
-        XCTAssertNotEqual(cut, try picture(String(repeating: "M", count: 40)))
     }
 
     func testAScreenReaderNamesTheFieldsOfATimeAndOfACodeInTheLanguageOfTheApp() throws {

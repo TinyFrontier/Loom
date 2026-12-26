@@ -199,7 +199,51 @@ func film(_ screen: Screen, _ size: CGSize, _ scale: Double, steps: Int, rate: D
     })
 }
 
+extension Screen {
+    var rows: Screen? {
+        guard openMenu != nil, let stage = Desktop.stage else { return nil }
+        stageFrames(stage.window.root.bounds.size, 2, step: 1)
+        return stage.embeddedScreens.last { $0.hasElement("menu.0") }
+    }
+
+    var menuFrame: CGRect? { rows?.hostingView.map { $0.convert($0.bounds, to: nil) } }
+
+    var selectedCommand: EditMenu.Command? {
+        guard let state = rows?.runtime, let row = state.value(of: "selected")?.asInt, row >= 0, let id = state.value(of: "items")?.asList?[row].fields?["id"]?.asInt else { return nil }
+        return openMenu?.commands[id]
+    }
+
+    func frame(of command: EditMenu.Command) throws -> CGRect {
+        let commands = try XCTUnwrap(openMenu).commands, index = try XCTUnwrap(commands.firstIndex(of: command)), rows = try XCTUnwrap(rows), view = try XCTUnwrap(rows.hostingView)
+        return view.convert(try XCTUnwrap(rows.elementFrame("menu.\(index + commands[...index].dropFirst().filter(\.opensGroup).count)")), to: nil)
+    }
+
+    func middle(_ command: EditMenu.Command) throws -> CGPoint {
+        let frame = try frame(of: command)
+        return CGPoint(x: frame.midX, y: frame.midY)
+    }
+
+    func pick(_ command: EditMenu.Command) throws {
+        let p = try middle(command)
+        for kind: UInt32 in 0...2 { mouse(kind, Float(p.x), Float(p.y), 0, 1, 0) }
+    }
+}
+
+func pressKey(_ name: String) throws { key(0, UInt32(try XCTUnwrap(Screen.keys.firstIndex(of: name))), 0) }
+
 extension XCTestCase {
+    func host(_ screen: Screen, _ size: CGSize) throws {
+        hold(PressFades.areInstant, true) { PressFades.areInstant = $0 }
+        DesktopStage.install()
+        let emitted = screen.emitted, view = LoomView.hosting(screen), window = LoomViewWindow(size: size), stage = try DesktopStage(window, title: "")
+        screen.emitted = emitted
+        view.frame = CGRect(origin: .zero, size: size)
+        window.root.addSubview(view)
+        stage.show()
+        frame(Float(size.width), Float(size.height), 1, LoomHostMotion.now())
+        addTeardownBlock { Desktop.leaveStage() }
+    }
+
     func hold<T>(_ old: T, _ new: T, _ write: @escaping (T) -> Void) {
         write(new)
         addTeardownBlock { write(old) }

@@ -241,7 +241,7 @@ extension Screen {
     }
 
     private func moveGlide(_ p: CGPoint, dx: Double, dy: Double) -> Bool {
-        guard let owner = glideOwner, painter.menu == nil else { return false }
+        guard let owner = glideOwner, !awaitsMenu else { return false }
         tooltips.dismiss()
         if owner.kind == .screen {
             guard let child = owner.screen, nested.values.contains(where: { $0 === child }) else { return false }
