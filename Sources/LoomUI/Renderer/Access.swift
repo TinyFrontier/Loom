@@ -75,7 +75,6 @@ public struct Access {
         var actions = LoomAccessibilityActions()
         var names: [String] { actions.names }
         public var link: String?
-        var panel: AnyObject?
         var owner: AnyObject?
         var hostedID: UInt64?
         var marksHost = false
@@ -83,7 +82,7 @@ public struct Access {
         var jump = 0.0
         var horizontal = false
 
-        var id: UInt64 { hostedID ?? UInt64(UInt(bitPattern: ObjectIdentifier(owner ?? panel ?? element))) }
+        var id: UInt64 { hostedID ?? UInt64(UInt(bitPattern: ObjectIdentifier(owner ?? element))) }
 
         func waiting(_ loading: String) -> Node {
             var node = self
@@ -361,7 +360,7 @@ extension Screen {
 
     public func perform(_ id: UInt64, part: UInt32, action: UInt32, value: Double, text: String) {
         guard let action = Access.Action(rawValue: action), let node = described[Described(id: id, part: part)], let owner = node.screen else { return }
-        if node.panel == nil, action == .focus || action == .edit && node.range == nil || action == .select || action == .press && Field.takes(node.element) {
+        if action == .focus || action == .edit && node.range == nil || action == .select || action == .press && Field.takes(node.element) {
             guard owner.hasKeyboard() else { return }
             release(except: owner)
         }
