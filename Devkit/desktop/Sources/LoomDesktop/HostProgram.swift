@@ -56,6 +56,7 @@ extension Desktop {
 extension DesktopStage {
     func show() {
         Desktop.stage = self
+        Screen.showsRows = { screen, rows, picked in DocumentMenu.show(rows, from: screen, .init(picked: { picked($0?.asInt) })).map { menu in { menu.close() } } }
         Desktop.screen = screen
         Desktop.back = { [weak self] in self?.takesKey("escape", modifiers: 0) ?? false }
     }

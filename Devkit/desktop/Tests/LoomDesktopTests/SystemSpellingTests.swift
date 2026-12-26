@@ -354,7 +354,7 @@ final class SystemSpellingTests: XCTestCase {
         screen.click(p, button: 1)
         turns.finish()
         draw()
-        XCTAssertEqual(screen.openMenu?.rows.first?.command, .guess("world"))
+        XCTAssertEqual(screen.openMenu?.commands.first, .guess("world"))
         screen.choose(.guess("world"))
         draw()
         XCTAssertEqual(field.edit.text, "👍🏽 world, превет hello ")

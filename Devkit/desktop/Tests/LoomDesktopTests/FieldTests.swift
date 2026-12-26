@@ -1560,18 +1560,20 @@ final class FieldTests: ScreenTestCase {
         let window = try Screen(document: LoomCompiler.compile("ZStack(alignment: .topLeading) { Media(\"screen:child\").frame(width: 300, height: 400).margin(leading: 100, top: 50) }"),
                                 title: "", size: size, state: [:])
         window.embedded = { $0 == "screen:child" ? child : nil }
-        window.frame(size, scale: 1, time: 0)
+        try host(window, size)
         let page = try XCTUnwrap(window.accessNodes().first)
         XCTAssertEqual(page.label, "Note")
         field.edit.select(0..<3)
         window.down(try point(child, field, on: 1), button: 1, clicks: 1, modifiers: 0)
-        let menu = try XCTUnwrap(child.openMenu), nodes = window.accessNodes()
-        XCTAssertEqual(nodes.map(\.label), menu.rows.map(\.title))
-        XCTAssertEqual(nodes.map(\.role), menu.rows.map { _ in .menuItem })
+        let menu = try XCTUnwrap(child.openMenu)
+        func read() -> [Access.Node] { child.rows == nil ? window.accessNodes() : Desktop.stage?.screen.accessNodes().filter { !$0.label.isEmpty } ?? [] }
+        let nodes = read()
+        XCTAssertEqual(nodes.map(\.label), menu.commands.map { $0.title { _ in nil } })
+        XCTAssertEqual(nodes.map(\.role), menu.commands.map { _ in .menuItem })
         XCTAssertEqual(nodes.filter(\.enabled).map(\.label), ["Cut", "Copy", "Paste", "Delete", "Select All"])
-        XCTAssertEqual(nodes.first?.frame, menu.rows.first?.frame)
-        XCTAssertTrue(child.takes("down", modifiers: 0))
-        XCTAssertEqual(window.accessNodes().filter(\.focused).map(\.label), ["Cut"])
+        XCTAssertEqual(nodes.map(\.frame), try menu.commands.map(child.frame))
+        try pressKey("down")
+        XCTAssertEqual(read().filter(\.focused).map(\.label), ["Cut"])
         child.perform(page, .edit, value: .nan, text: "x")
         XCTAssertEqual(field.edit.text, "one two")
         for label in ["Undo", "Select All"] {
@@ -1584,7 +1586,7 @@ final class FieldTests: ScreenTestCase {
         XCTAssertEqual(window.accessNodes().map(\.label), ["Note"])
         window.down(try point(child, field, on: 1), button: 1, clicks: 1, modifiers: 0)
         XCTAssertNotNil(child.openMenu)
-        window.makeWay()
+        Desktop.stage?.screen.makeWay()
         XCTAssertNil(child.openMenu)
     }
 

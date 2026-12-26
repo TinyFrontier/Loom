@@ -2,14 +2,14 @@
 @testable import LoomRenderer
 import LoomCore
 @testable import LoomNavigation
-import LoomUI
+@testable import LoomUI
 import XCTest
 
 extension Desktop {
     static var layers: [OpenedDocument] { documents?.layers ?? [] }
     static var card: OpenedDocument? { layers.last.flatMap { $0 is DocumentPage ? nil : $0 } }
 
-    static var leaving: Int { (documents?.window.root.subviews.filter { !$0.isHidden }.count ?? 1) - 1 - layers.filter { !($0 is DocumentPage) }.count }
+    static var leaving: Int { (documents?.window.root.subviews.filter { !$0.isHidden && !LoomMenuWindow.holds($0) }.count ?? 1) - 1 - layers.filter { !($0 is DocumentPage) }.count }
 
     static func close(_ screen: Screen) -> Bool { documents?.layer(of: screen).map { documents?.close($0) == true } == true }
 

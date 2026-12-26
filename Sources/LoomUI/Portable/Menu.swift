@@ -117,6 +117,8 @@ public final class LoomMenuPresenter {
     public var staysAtTrigger = false
     public var anchorRect: CGRect?
     public var blocksParentInput = false
+    public var picksOnSecondaryRelease = false
+    public lazy var rightToLeft = LoomView.interfaceRightToLeft
     public var usesWindowKeyboardRouting = false
     public var onPick: (([Int]) -> Void)?
     public var onHover: (([Int], LoomMenuEntry) -> Void)?
@@ -143,6 +145,7 @@ public final class LoomMenuPresenter {
     private weak var parentView: LoomHost?
     private var monitor: LoomEventMonitor?
     private var openingPress: LoomOpeningPress?
+    private var secondaryStart: CGPoint?
     private var tick: Timer?
     private var interacted = false
     private var keyboardRevision = 0
@@ -251,6 +254,7 @@ public final class LoomMenuPresenter {
         let level = makeLevel(entries, screen: screen, parentRow: nil, source: rootSource)
         let size = level.surface.frame.size
         let trigger = window.menuPoint(event.locationInWindow)
+        secondaryStart = picksOnSecondaryRelease ? trigger : nil
         let cursor: CGPoint
         switch event.eventKind {
         case .primaryDown, .primaryUp, .secondaryDown, .secondaryUp, .otherDown, .otherUp:
@@ -260,7 +264,7 @@ public final class LoomMenuPresenter {
         }
         let buttonFrame = appearMode == .hover ? view.screenFrame : nil
         let proposed = LoomMenuPlacement.rootFrame(trigger: trigger, button: buttonFrame, size: size,
-                                                   bottomAnchor: bottomAnchor, rtl: LoomView.interfaceRightToLeft)
+                                                   bottomAnchor: bottomAnchor, rtl: rightToLeft)
         let rect = staysAtTrigger ? keepInside(proposed) : adjust(proposed, parent: nil)
         levels.append(level)
         level.frame = rect
@@ -436,6 +440,17 @@ public final class LoomMenuPresenter {
 
     func handle(_ event: LoomInputEvent) -> LoomInputEvent? {
         if openingPress?.consume(event) == true { return nil }
+        switch event.eventKind {
+        case .primaryDown, .secondaryDown, .otherDown: secondaryStart = nil
+        case .secondaryDragged where secondaryStart != nil: levels.forEach(pointerMoved)
+        case .secondaryUp:
+            let end = LoomMenuScreen.pointer
+            if let start = secondaryStart.take(), hypot(end.x - start.x, end.y - start.y) > 4 {
+                releaseOpeningPress(at: end, dragged: true)
+                return nil
+            }
+        default: break
+        }
         let routedEvent = host.map { $0.route(event) } ?? event
         let eventWindow = routedEvent?.eventWindow
         let inMenu = routedEvent.map { host?.takes($0) == true } == true
@@ -509,7 +524,7 @@ public final class LoomMenuPresenter {
             }
         }
         switch keyboard.press(LoomMenuKeyPress(event), entries: level.entries, selected: level.selected, hovered: level.hovered,
-                              parentRow: levels.count > 1 ? level.parentRow : nil, rtl: LoomView.interfaceRightToLeft) {
+                              parentRow: levels.count > 1 ? level.parentRow : nil, rtl: rightToLeft) {
         case .pass:
             return false
         case .consume:
@@ -726,7 +741,7 @@ public final class LoomMenuPresenter {
         let itemScreen = level.content.screenRect(itemRect)
         let itemSize = CGSize(width: itemRect.width, height: itemRect.height)
         let proposed = LoomMenuPlacement.submenuFrame(item: itemScreen, itemSize: itemSize,
-                                                      size: child.surface.frame.size, rtl: LoomView.interfaceRightToLeft)
+                                                      size: child.surface.frame.size, rtl: rightToLeft)
         let rect = adjust(proposed, parent: level)
         levels.append(child)
         speak()
@@ -741,7 +756,7 @@ public final class LoomMenuPresenter {
         guard let owner = parentWindow, let screen = owner.menuScreen else { return rect }
         let fullScreen = owner.fillsScreen
         let visible = (parent != nil || !betterInside) && !fullScreen ? screen.visibleFrame : owner.menuFrame
-        let placed = LoomMenuPlacement.adjusted(rect, visible: visible, fullScreen: fullScreen, parent: parent?.frame, rtl: LoomView.interfaceRightToLeft)
+        let placed = LoomMenuPlacement.adjusted(rect, visible: visible, fullScreen: fullScreen, parent: parent?.frame, rtl: rightToLeft)
         let reach = visible.insetBy(dx: -LoomMenuPlacement.inset, dy: -LoomMenuPlacement.inset)
         return fullScreen ? placed : LoomMenuPlacement.constrained(placed, to: reach, topPanel: false)
     }

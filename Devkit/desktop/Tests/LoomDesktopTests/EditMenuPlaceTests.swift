@@ -19,7 +19,7 @@ final class EditMenuPlaceTests: ScreenTestCase {
         prepareDesktopText()
         let window = try make(source)
         window.embedded = { $0 == "field" ? child : nil }
-        window.frame(size ?? self.size, scale: 1, time: 0)
+        try host(window, size ?? self.size)
         return window
     }
 
@@ -27,13 +27,6 @@ final class EditMenuPlaceTests: ScreenTestCase {
         screen.move(p, held: false)
         screen.click(p, button: button)
     }
-
-    private func middle(_ command: EditMenu.Command, of screen: Screen) throws -> CGPoint {
-        let row = try XCTUnwrap(screen.openMenu?.rows.first { $0.command == command }).frame
-        return CGPoint(x: row.midX, y: row.midY)
-    }
-
-    private func press(_ name: String) throws { key(0, UInt32(try XCTUnwrap(Screen.keys.firstIndex(of: name))), 0) }
 
     private func searchField(at origin: CGPoint) throws -> (stage: DesktopStage, field: LoomSearchField, screen: Screen) {
         prepareDesktopText()
@@ -71,14 +64,15 @@ final class EditMenuPlaceTests: ScreenTestCase {
             for kind: UInt32 in 1...2 { mouse(kind, Float(origin.x + 180), Float(origin.y + 14), 1, 1, 0) }
             draw()
             let menu = try XCTUnwrap(screen.openMenu)
-            XCTAssertEqual(menu.rows.map(\.command), EditMenu.Command.editing)
-            XCTAssertTrue(CGRect(origin: .zero, size: size).contains(menu.frame))
-            XCTAssertEqual(menu.rows.first?.frame.height, 26)
-            XCTAssertEqual(stage.screen.accessNodes().map(\.frame), menu.rows.map(\.frame))
-            let all = try middle(.selectAll, of: screen)
+            XCTAssertEqual(menu.commands, EditMenu.Command.editing)
+            XCTAssertTrue(CGRect(origin: .zero, size: size).contains(try XCTUnwrap(screen.menuFrame)))
+            let nodes = stage.screen.accessNodes().filter { !$0.label.isEmpty }
+            XCTAssertEqual(nodes.map(\.label), menu.commands.map { $0.title { _ in nil } })
+            XCTAssertEqual(nodes.map(\.frame), try menu.commands.map(screen.frame))
+            let all = try screen.middle(.selectAll)
             XCTAssertFalse(CGRect(origin: origin, size: CGSize(width: 200, height: 30)).contains(all))
             mouse(0, Float(all.x), Float(all.y), 0, 1, 0)
-            XCTAssertEqual(screen.openMenu?.selected, .selectAll)
+            XCTAssertEqual(screen.rows?.runtime.value(of: "hovered")?.asInt, 8)
             for kind: UInt32 in 1...2 { mouse(kind, Float(all.x), Float(all.y), 0, 1, 0) }
             XCTAssertNil(screen.openMenu)
             XCTAssertEqual(screen.painter.field?.edit.selected, "hello")
@@ -91,8 +85,9 @@ final class EditMenuPlaceTests: ScreenTestCase {
             view.update(context: LoomUIContext(theme: .light, localize: { $0 == "uRl-iY-unG.title" ? word : $0 }))
             draw()
             for kind: UInt32 in 1...2 { mouse(kind, 80, 35, 1, 1, 0) }
-            XCTAssertEqual(stage.screen.accessNodes().map(\.label), ["Undo", "Redo", word, "Copy", "Paste", "Delete", "Select All"])
-            try press("escape")
+            draw()
+            XCTAssertEqual(stage.screen.accessNodes().map(\.label).filter { !$0.isEmpty }, ["Undo", "Redo", word, "Copy", "Paste", "Delete", "Select All"])
+            try pressKey("escape")
         }
     }
 
@@ -116,14 +111,14 @@ final class EditMenuPlaceTests: ScreenTestCase {
         defer { withExtendedLifetime(field) {} }
         screen.painter.field?.edit.select(0..<5)
         for kind: UInt32 in 1...2 { mouse(kind, 80, 75, 1, 1, 0) }
-        try press("down")
-        XCTAssertEqual(screen.openMenu?.selected, .cut)
-        try press("escape")
+        try pressKey("down")
+        XCTAssertEqual(screen.selectedCommand, .cut)
+        try pressKey("escape")
         XCTAssertFalse(stage.screen.showsMenu)
         XCTAssertEqual(screen.painter.field?.edit.selected, "hello")
         for kind: UInt32 in 1...2 { mouse(kind, 80, 75, 1, 1, 0) }
-        try press("down")
-        try press("enter")
+        try pressKey("down")
+        try pressKey("enter")
         XCTAssertFalse(stage.screen.showsMenu)
         XCTAssertEqual(screen.painter.field?.edit.text, "")
     }
@@ -165,7 +160,7 @@ final class EditMenuPlaceTests: ScreenTestCase {
         for under in [magnified, view] as [LoomHostView] {
             let (_, field, screen) = try menu(over: under)
             defer { withExtendedLifetime(field) {} }
-            click(try middle(.selectAll, of: screen))
+            click(try screen.middle(.selectAll))
             XCTAssertNil(screen.openMenu)
             XCTAssertEqual(screen.painter.field?.edit.selected, "hello")
         }
@@ -205,7 +200,7 @@ final class EditMenuPlaceTests: ScreenTestCase {
         editor.attach(to: under)
         draw()
         for kind: UInt32 in 1...2 { mouse(kind, 80, 35, 1, 1, 0) }
-        let all = try middle(.selectAll, of: screen)
+        let all = try screen.middle(.selectAll)
         XCTAssertTrue(under.frame.contains(all))
         for kind: UInt32 in 1...2 { mouse(kind, Float(all.x), Float(all.y), 0, 1, 0) }
         XCTAssertEqual(screen.painter.field?.edit.selected, "hello")
@@ -231,11 +226,10 @@ final class EditMenuPlaceTests: ScreenTestCase {
             window.frame(size, scale: 1, time: 1)
             let p = field.placement.apply(CGPoint(x: 50, y: 15))
             click(window, p, button: 1)
-            let menu = try XCTUnwrap(field.openMenu, place)
-            XCTAssertEqual(menu.anchor.x, p.x, accuracy: 0.01, place)
-            XCTAssertEqual(menu.anchor.y, p.y, accuracy: 0.01, place)
-            XCTAssertEqual(menu.frame.size, CGSize(width: 160, height: 210), place)
-            click(window, try middle(.selectAll, of: field))
+            let menu = try XCTUnwrap(field.menuFrame, place)
+            XCTAssertEqual(menu.minX, p.x + 2, accuracy: 0.01, place)
+            XCTAssertEqual(menu.minY, max(20, min(p.y, size.height - menu.height - 20)), accuracy: 0.01, place)
+            try field.pick(.selectAll)
             XCTAssertEqual(field.painter.field?.edit.selected, "word", place)
         }
     }
@@ -244,12 +238,15 @@ final class EditMenuPlaceTests: ScreenTestCase {
         let field = try make("TextField(\"Name\")"), low = CGSize(width: 150, height: 150)
         let window = try window("VStack { Media(\"field\").frame(width: 140, height: 30) }", around: field, low)
         click(window, field.placement.apply(CGPoint(x: 50, y: 15)), button: 1)
-        let menu = try XCTUnwrap(field.openMenu)
-        XCTAssertTrue(CGRect(origin: .zero, size: low).insetBy(dx: -0.01, dy: -0.01).contains(menu.frame))
-        XCTAssertEqual(menu.rows.count, 7)
-        window.frame(low, scale: 1, time: 1)
+        let menu = try XCTUnwrap(field.menuFrame)
+        XCTAssertTrue(CGRect(origin: .zero, size: low).insetBy(dx: -0.01, dy: -0.01).contains(menu), "\(menu)")
+        XCTAssertEqual(field.openMenu?.commands.count, 7)
         XCTAssertNotNil(field.openMenu)
-        XCTAssertEqual(EditMenu(at: .zero, enabled: [.paste], in: CGSize(width: 200, height: 90)).rows.first?.frame.height, 16)
+        try pressKey("up")
+        XCTAssertTrue(CGRect(origin: .zero, size: low).contains(try field.middle(.selectAll)))
+        let last = try field.middle(.selectAll)
+        scroll(Float(menu.midX), Float(menu.midY), 0, 40, true)
+        XCTAssertGreaterThan(try field.middle(.selectAll).y, last.y)
     }
 
     func testTheMenuClosesWithItsView() throws {
@@ -257,7 +254,7 @@ final class EditMenuPlaceTests: ScreenTestCase {
         let window = try window("state shown = true\nZStack { if shown { Media(\"field\").frame(width: 100, height: 30) } }", around: field)
         click(window, field.placement.apply(CGPoint(x: 50, y: 15)), button: 1)
         window.frame(size, scale: 1, time: 1)
-        XCTAssertTrue(window.scroll(CGPoint(x: 5, y: 5), dx: 0, dy: 10, precise: false))
+        scroll(5, 5, 0, 10, false)
         XCTAssertNotNil(field.openMenu)
         window.runtime.set("shown", .bool(false))
         window.frame(size, scale: 1, time: 2)
@@ -270,23 +267,61 @@ final class EditMenuPlaceTests: ScreenTestCase {
                 var (stage, field, screen): (DesktopStage, LoomSearchField?, Screen?) = try searchField(at: CGPoint(x: 60, y: 60))
                 weak var owner = screen
                 for kind: UInt32 in 1...2 { mouse(kind, 80, 75, 1, 1, 0) }
-                try press("down")
+                try pressKey("down")
                 XCTAssertTrue(stage.screen.showsMenu)
-                var asked = 0
-                LoomHostMotion.onNeedsFrame = { asked += 1 }
                 stage.window.root.subviews.forEach { $0.removeFromSuperview() }
                 if release { (field, screen) = (nil, nil) }
-                try press(name)
+                try pressKey(name)
                 draw()
                 XCTAssertFalse(stage.screen.showsMenu)
                 XCTAssertNil(stage.screen.painter.menu)
                 XCTAssertTrue(stage.screen.accessNodes().allSatisfy { $0.role != .menuItem })
                 draw()
-                try press(name)
+                try pressKey(name)
                 XCTAssertFalse(stage.screen.showsMenu)
                 withExtendedLifetime(field) {}
+                if release { XCTAssertNil(owner) }
             }
         }
+    }
+
+    func testAWindowThatClosesWithAnOpenMenuIsFreed() throws {
+        weak var window: LoomViewWindow?
+        weak var owner: Screen?
+        weak var panel: EditMenu.Panel?
+        try {
+            let (stage, field, screen) = try searchField(at: CGPoint(x: 60, y: 60))
+            for kind: UInt32 in 1...2 { mouse(kind, 80, 75, 1, 1, 0) }
+            (window, owner, panel) = (stage.window, screen, screen.openMenu?.panel)
+            XCTAssertNotNil(screen.rows)
+            withExtendedLifetime(field) {}
+            Desktop.leaveStage()
+        }()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
+        XCTAssertNil(panel)
+        XCTAssertNil(owner)
+        XCTAssertNil(window)
+    }
+
+    func testTheOpenMenuTakesTabBeforeAPane() throws {
+        final class Pane: LoomHostView, PlacedPane {
+            var steps = 0
+            func place(_ frame: CGRect, clip: CGRect, in window: UInt32) {}
+            func unplace() {}
+            func takeFocus(step: Int32) { steps += 1 }
+        }
+        let text = try make("Text(\"Copyable\").selectable().onLink { }.id(\"text\")")
+        let window = try window("VStack { Media(\"field\").frame(width: 100, height: 30) }", around: text), pane = Pane(frame: CGRect(x: 0, y: 200, width: 50, height: 50))
+        try XCTUnwrap(Desktop.stage).window.root.addSubview(pane)
+        draw()
+        let area = try XCTUnwrap(text.elementFrame("text"))
+        click(window, text.placement.apply(CGPoint(x: area.midX, y: area.midY)), button: 1)
+        try pressKey("tab")
+        XCTAssertEqual(pane.steps, 0)
+        XCTAssertNotNil(text.openMenu)
+        try pressKey("escape")
+        try pressKey("tab")
+        XCTAssertEqual(pane.steps, 1)
     }
 
     func testReleasingTheButtonOverACommandDoesNotChooseIt() throws {
@@ -299,6 +334,33 @@ final class EditMenuPlaceTests: ScreenTestCase {
         }
     }
 
+    func testTheRightButtonPicksOnlyAfterADragOntoARow() throws {
+        let low = CGSize(width: 200, height: 150)
+        for top in stride(from: 0, through: 120, by: 10) {
+            let field = try make("state text = \"word\"\nTextField(\"Name\", text: $text).fillWidth().fillHeight()")
+            _ = try window("VStack(alignment: .leading) { Media(\"field\").frame(width: 100, height: 30).margin(leading: 20, top: \(top)) }", around: field, low)
+            let start = field.placement.apply(CGPoint(x: 60, y: 15)), near = CGPoint(x: start.x + 2, y: start.y + 3)
+            for end in [start, near] {
+                mouse(1, Float(start.x), Float(start.y), 1, 1, 0)
+                XCTAssertNotNil(field.rows, "\(top)")
+                mouse(0, Float(end.x), Float(end.y), 2, 1, 0)
+                mouse(2, Float(end.x), Float(end.y), 1, 1, 0)
+                XCTAssertNotNil(field.openMenu, "\(top)")
+                try pressKey("escape")
+            }
+        }
+        let field = try make("state text = \"word\"\nTextField(\"Name\", text: $text).fillWidth().fillHeight()")
+        _ = try window("VStack { Media(\"field\").frame(width: 100, height: 30) }", around: field)
+        let start = field.placement.apply(CGPoint(x: 50, y: 15))
+        mouse(1, Float(start.x), Float(start.y), 1, 1, 0)
+        let all = try field.middle(.selectAll)
+        mouse(0, Float(all.x), Float(all.y), 2, 1, 0)
+        XCTAssertEqual(field.rows?.runtime.value(of: "hovered")?.asInt, 8)
+        mouse(2, Float(all.x), Float(all.y), 1, 1, 0)
+        XCTAssertNil(field.openMenu)
+        XCTAssertEqual(field.painter.field?.edit.selected, "word")
+    }
+
     func testTheMenuWearsTheThemeOfItsView() throws {
         let field = try make("TextField(\"Name\")"), window = try window("VStack { Media(\"field\").frame(width: 100, height: 30) }", around: field)
         field.keepsTheme = true
@@ -306,10 +368,9 @@ final class EditMenuPlaceTests: ScreenTestCase {
             field.wear(try Palette(file: nil, name: name))
             window.frame(size, scale: 1, time: 1)
             click(window, field.placement.apply(CGPoint(x: 50, y: 15)), button: 1)
-            let menu = try XCTUnwrap(field.openMenu)
-            let picture = try paintedData(CGSize(width: 420, height: 260)) { _ in for time in [2.0, 4] { window.frame(CGSize(width: 420, height: 260), scale: 1, time: time) } }
-            window.key("escape", modifiers: 0)
-            return try XCTUnwrap(TestPNG.decode(picture)).rgb(Int(menu.frame.maxX) - 12, Int(menu.frame.minY) + 12).r
+            let menu = try XCTUnwrap(field.menuFrame)
+            defer { window.makeWay() }
+            return try XCTUnwrap(TestPNG.decode(captureData(size))).rgb(Int(menu.maxX) - 12, Int(menu.minY) + 12).r
         }
         XCTAssertGreaterThan(try card("Day"), 200)
         XCTAssertLessThan(try card("Night"), 100)
@@ -319,14 +380,57 @@ final class EditMenuPlaceTests: ScreenTestCase {
         let field = try make("state text = \"word\"\nScrollView { VStack(spacing: 0) { TextField(\"Name\", text: $text).frame(width: 100, height: 30); Rect().frame(width: 100, height: 300) } }.fillWidth().fillHeight()")
         let window = try window("VStack { Media(\"field\").frame(width: 100, height: 60) }", around: field)
         click(window, field.placement.apply(CGPoint(x: 90, y: 15)), button: 1)
-        let session = try XCTUnwrap(field.painter.field?.session), scroll = try XCTUnwrap(field.runtime.root.kind == .scroll ? field.runtime.root : field.runtime.root.children.first)
-        XCTAssertEqual(scroll.kind, .scroll)
+        let session = try XCTUnwrap(field.painter.field?.session), list = try XCTUnwrap(field.runtime.root.kind == .scroll ? field.runtime.root : field.runtime.root.children.first)
+        XCTAssertEqual(list.kind, .scroll)
+        typeText(0, session: 0, text: "s")
+        XCTAssertEqual(field.selectedCommand, .selectAll)
         window.edit(0, session: session, range: nil, text: "s", selected: nil)
-        XCTAssertEqual(field.openMenu?.selected, .selectAll)
         XCTAssertEqual(field.painter.field?.edit.text, "word")
-        XCTAssertTrue(field.scroll(CGPoint(x: 50, y: 40), dx: 0, dy: 20, precise: false))
-        window.frame(size, scale: 1, time: 1)
-        XCTAssertEqual(scroll.scrollOffset.y, 0)
+        let below = field.placement.apply(CGPoint(x: 50, y: 40))
+        for precise in [false, true] {
+            scroll(Float(below.x), Float(below.y), 0, -20, precise)
+            XCTAssertNotNil(field.openMenu)
+            window.frame(size, scale: 1, time: 1)
+            XCTAssertEqual(list.scrollOffset.y, 0, "\(precise)")
+        }
+        try pressKey("escape")
+        scroll(Float(below.x), Float(below.y), 0, -20, false)
+        XCTAssertGreaterThan(list.scrollOffset.y, 0)
+        let offset = list.scrollOffset.y
+        click(window, field.placement.apply(CGPoint(x: 90, y: 5)), button: 1)
+        XCTAssertNotNil(field.openMenu)
+        XCTAssertEqual(Desktop.screen?.glide(below, dx: 0, dy: -20), false)
+        XCTAssertEqual(list.scrollOffset.y, offset)
+    }
+
+    func testAComposedWordClosesTheMenuAndGoesToTheField() throws {
+        let field = try make("state text = \"word\"\nTextField(\"Name\", text: $text).fillWidth().fillHeight()")
+        let window = try window("VStack { Media(\"field\").frame(width: 100, height: 30) }", around: field)
+        click(window, field.placement.apply(CGPoint(x: 90, y: 15)), button: 1)
+        XCTAssertNotNil(field.rows)
+        let session = try XCTUnwrap(field.painter.field?.session)
+        typeText(1, session: session, text: "にほん", selected: 3..<3)
+        XCTAssertNil(field.openMenu)
+        XCTAssertEqual(field.painter.field?.edit.text, "wordにほん")
+        XCTAssertNotNil(field.painter.field?.edit.marked)
+        typeText(0, session: session, text: "日本")
+        XCTAssertEqual(field.painter.field?.edit.text, "word日本")
+        XCTAssertNil(field.painter.field?.edit.marked)
+    }
+
+    func testAFingerDoesNotMoveASliderBehindTheMenu() throws {
+        let field = try make("TextField(\"Name\")")
+        let window = try window("state v = 0.0\nVStack { Media(\"field\").frame(width: 100, height: 30); Slider(value: $v, min: 0, max: 100).frame(width: 200, height: 20).id(\"slider\") }", around: field)
+        defer { _ = finger(4, 0, 0) }
+        click(window, field.placement.apply(CGPoint(x: 50, y: 15)), button: 1)
+        let slider = try XCTUnwrap(window.elementFrame("slider")), x = Float(slider.minX) + 60, y = Float(slider.midY)
+        XCTAssertFalse(finger(0, x, y))
+        XCTAssertFalse(finger(2, x + 20, y))
+        XCTAssertEqual(window.runtime.value(of: "v")?.asDouble, 0)
+        XCTAssertNotNil(field.openMenu)
+        _ = finger(4, 0, 0)
+        try pressKey("escape")
+        XCTAssertTrue(finger(0, x, y))
     }
 
     func testEscapeClosesTheMenuBeforeTheWindowHearsIt() throws {
@@ -338,10 +442,10 @@ final class EditMenuPlaceTests: ScreenTestCase {
             return .invoked
         }
         for kind: UInt32 in 1...2 { mouse(kind, 80, 75, 1, 1, 0) }
-        try press("escape")
+        try pressKey("escape")
         XCTAssertNil(screen.openMenu)
         XCTAssertEqual(heard, 0)
-        try press("escape")
+        try pressKey("escape")
         XCTAssertEqual(heard, 1)
     }
 
@@ -357,9 +461,8 @@ final class EditMenuPlaceTests: ScreenTestCase {
         XCTAssertEqual(text.viewport, CGSize(width: 100, height: 18))
         let area = try XCTUnwrap(text.elementFrame("text")), p = text.placement.apply(CGPoint(x: area.midX, y: area.midY))
         click(window, p, button: 1)
-        let all = try middle(.copy, of: text)
-        XCTAssertTrue(CGRect(origin: .zero, size: size).contains(try XCTUnwrap(text.openMenu).frame))
-        click(window, all)
+        XCTAssertTrue(CGRect(origin: .zero, size: size).contains(try XCTUnwrap(text.menuFrame)))
+        try text.pick(.copy)
         XCTAssertEqual(copied, ["Copyable"])
     }
 
@@ -371,7 +474,8 @@ final class EditMenuPlaceTests: ScreenTestCase {
         window.key("escape", modifiers: 0)
         window.openFocusedMenu()
         XCTAssertEqual(field.openMenu?.enabled, [.paste, .delete])
-        XCTAssertFalse(window.accessNodes().contains { $0.label.contains("word") })
+        XCTAssertNotNil(field.rows)
+        XCTAssertFalse(try XCTUnwrap(Desktop.stage).screen.accessNodes().contains { $0.label.contains("word") })
     }
 }
 #endif

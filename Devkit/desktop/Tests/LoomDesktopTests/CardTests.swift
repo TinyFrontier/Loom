@@ -954,7 +954,7 @@ final class CardTests: DocumentsCase {
         XCTAssertNotNil(document.openMenu)
         XCTAssertEqual(Desktop.screen?.editing, true)
         try press("down")
-        XCTAssertNotNil(document.openMenu?.selected)
+        XCTAssertNotNil(document.selectedCommand)
         try press("escape")
         XCTAssertNil(document.openMenu)
         XCTAssertNotNil(Desktop.card)

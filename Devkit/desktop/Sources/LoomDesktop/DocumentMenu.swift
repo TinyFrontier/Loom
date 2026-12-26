@@ -111,7 +111,6 @@ final class DocumentMenu {
 
     let presenter: LoomMenuPresenter
     private(set) weak var opener: Screen?
-    private unowned let documents: Documents
     private let root = Origin(.null)
     private var origins: [[Value]: Origin] = [:]
     private var rows: [LoomMenuEntry] = []
@@ -122,24 +121,24 @@ final class DocumentMenu {
 
     private struct Weak { weak var view: LoomView? }
 
-    private init(_ values: [Value], from opener: Screen, in documents: Documents, least: CGFloat, answers: Answers) throws {
+    private init(_ values: [Value], from opener: Screen, in stage: DesktopStage, least: CGFloat, answers: Answers) throws {
         let chrome = try Self.chrome.get(), palette = opener.type.palette
-        (self.opener, self.documents, self.answers) = (opener, documents, answers)
+        (self.opener, self.answers) = (opener, answers)
         var origins: [[Value]: Origin] = [:]
         rows = Self.read(values, on: opener, under: [], &origins)
         self.origins = origins
-        let state: [String: Value] = ["room": .double(Double(max(60, documents.window.root.bounds.width - 150))), "least": .double(Double(least))]
+        let state: [String: Value] = ["room": .double(Double(max(60, stage.window.root.bounds.width - 150))), "least": .double(Double(least))]
         let style = LoomMenuPresenter.Style(backdrop: .veil, dark: palette.isDark, fill: .ink(palette.ink(ColorRef(string: "card"), "card").opaque(1)), consumeOutsideClick: true, keyboardSubmenus: true)
         presenter = LoomMenuPresenter(entries: rows, style: style) { items in
             do { return try .chrome(chrome, for: opener, state: state.merging(["items": items]) { $1 }) } catch { preconditionFailure("\(error)") }
         }
-        (presenter.rootSource, presenter.blocksParentInput) = (root, true)
+        (presenter.rootSource, presenter.blocksParentInput, presenter.picksOnSecondaryRelease, presenter.rightToLeft) = (root, true, true, opener.rightToLeft)
         presenter.onLevel = { [weak self] view, _ in self?.levels.append(Weak(view: view)) }
         presenter.shouldPick = { _, entry in entry.data.fields?["picks"]?.isTruthy != false }
         presenter.onPick = { [weak self] _ in self?.finish(self?.presenter.pickedRow?.entry.id) }
-        presenter.onClose = { [weak self] in
+        presenter.onClose = { [weak self, weak documents = Desktop.window(of: opener).documents] in
             guard let self else { return }
-            if documents.menu === self { documents.menu = nil }
+            if documents?.menu === self { documents?.menu = nil }
             finish(nil)
         }
         presenter.onEvent = { [weak self] name, arguments in self?.hears(name, arguments) == true }
@@ -183,20 +182,21 @@ final class DocumentMenu {
 
     @discardableResult
     static func show(_ values: [Value], from screen: Screen, over pane: LoomHostView? = nil, at place: Place = Place(), _ answers: Answers) -> DocumentMenu? {
-        guard let documents = Desktop.window(of: screen).documents, let view = pane ?? documents.stage.view(of: screen) else {
+        let documents = Desktop.window(of: screen).documents
+        guard let stage = documents?.stage ?? Desktop.window(of: screen).stage else {
             Log.note("a menu needs a window")
             return nil
         }
-        let menu: DocumentMenu
-        do { menu = try DocumentMenu(values, from: screen, in: documents, least: place.covered?.width ?? 0, answers: answers) } catch {
+        let view: LoomHostView = pane ?? stage.view(of: screen) ?? stage.window.root, menu: DocumentMenu
+        do { menu = try DocumentMenu(values, from: screen, in: stage, least: place.covered?.width ?? 0, answers: answers) } catch {
             Log.warn("\(error)")
             return nil
         }
         guard !menu.rows.isEmpty else { return nil }
-        documents.menu?.close()
-        let event = documents.stage.pointerEvent(at: menu.trigger(at: place, on: screen), like: (view as? LoomView)?.pressTapEvent)
-        documents.stage.screen.makeWay()
-        documents.menu = menu
+        documents?.menu?.close()
+        let event = stage.pointerEvent(at: menu.trigger(at: place, on: screen), like: (view as? LoomView)?.pressTapEvent)
+        stage.screen.makeWay()
+        documents?.menu = menu
         menu.presenter.show(event: event, from: view)
         loom_host_redraw()
         return menu
