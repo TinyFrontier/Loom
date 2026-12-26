@@ -1068,7 +1068,6 @@ public final class DesktopStage: LoomWindowSystem {
     private var wasOccluded = false
     private var cancelRest: () -> Void = {}
     private var panes: [ObjectIdentifier: PlacedPane] = [:]
-    private var menuPresses: Set<UInt32> = []
     private weak var typedView: LoomHostView?
     private weak var editedView: LoomView?
     private weak var followedTarget: LoomFocusTarget?
@@ -1850,7 +1849,6 @@ public final class DesktopStage: LoomWindowSystem {
     }
 
     public func takesKey(_ name: String, modifiers: UInt32) -> Bool {
-        guard !screen.showsMenu else { return false }
         if name == "tab", modifiers & 14 == 0, !isTyping, !screen.editing, entersPane(back: modifiers & 1 != 0) { return true }
         guard let event = offeredKey ?? key(.keyDown, name, modifiers: modifiers) else { return false }
         if !holdsText { window.applyResponder(for: event) }
@@ -1877,7 +1875,7 @@ public final class DesktopStage: LoomWindowSystem {
     }
 
     private var menuHearsText: Bool {
-        LoomMenuPresenter.isShown && !screen.showsMenu && editing?.input.markedRange.location ?? NSNotFound == NSNotFound
+        LoomMenuPresenter.isShown && editing?.input.markedRange.location ?? NSNotFound == NSNotFound
             && RenderWindows.current.screen?.isComposingText != true && typing?.text.composed.isEmpty != false
     }
 
@@ -2072,22 +2070,13 @@ public final class DesktopStage: LoomWindowSystem {
 
     public func takesMouse(_ kind: UInt32, _ p: CGPoint, button: UInt32, clicks: UInt32 = 1, modifiers: UInt32 = 0) -> Bool {
         if kind == 1 { LoomPresentedWindow.presenter?.becameKey(window) }
-        let showsMenu = screen.showsMenu
-        switch kind {
-        case 1 where showsMenu:
-            menuPresses.insert(button)
-            return false
-        case 1: menuPresses.remove(button)
-        case 2 where menuPresses.remove(button) != nil: return false
-        default: break
-        }
         let isHeld = window.isPressingText || LoomView.holdsOpeningPress && button == (kind == 0 ? 1 : 0)
         if kind == 1 || !isHeld, paneTakesMouse(kind, p, button: button, clicks: clicks, modifiers: modifiers) { return true }
         if kind == 1, window.focusTarget is PlacedPane { window.makeFirstResponder(nil) }
         if kind == 1, button == 2, pastesSelection(at: p) { return true }
         let pressed = kind == 2 && button == 0 ? editor(window.pressedTextInput) : nil
         defer { pressed.map(offerSelection) }
-        return window.send(input(kind, p, button: button, clicks: clicks, modifiers: modifiers)) && kind < 3 && !showsMenu
+        return window.send(input(kind, p, button: button, clicks: clicks, modifiers: modifiers)) && kind < 3
     }
 
     private func offerSelection(of editor: Editor) {
@@ -2151,7 +2140,7 @@ public final class DesktopStage: LoomWindowSystem {
     }
 
     public func takesScroll(_ p: CGPoint, dx: Double, dy: Double, modifiers: UInt32 = 0) -> Bool {
-        guard !screen.showsMenu else { return false }
+        guard !screen.awaitsMenu else { return false }
         let began = !scrolling
         scrolling = true
         cancelRest()

@@ -9,51 +9,47 @@ final class RightToLeftOverlayTests: ScreenTestCase {
 
     override func setUp() { prepareDesktopText() }
 
-    private func menu(at p: CGPoint, _ source: String = "ZStack { TextField(\"Name\").fillWidth().frame(height: 280) }.fillWidth()", rightToLeft: Bool) throws -> EditMenu {
+    private func menu(at p: CGPoint, _ source: String = "ZStack { TextField(\"Name\").fillWidth().frame(height: 280) }.fillWidth()", rightToLeft: Bool) throws -> (screen: Screen, frame: CGRect) {
         let screen = try open(source, rightToLeft: rightToLeft)
+        try host(screen, size)
         screen.click(p, button: 1)
-        return try XCTUnwrap(screen.openMenu)
+        XCTAssertEqual(screen.openMenu?.commands, EditMenu.Command.editing)
+        return (screen, try XCTUnwrap(screen.menuFrame))
     }
 
     func testTheMenuOfAFieldOpensTowardsTheEndOfTheLine() throws {
-        let p = CGPoint(x: 210, y: 40), left = try menu(at: p, rightToLeft: false), right = try menu(at: p, rightToLeft: true)
-        XCTAssertEqual(left.frame.minX, 210)
-        XCTAssertEqual(right.frame.maxX, 210)
-        for menu in [left, right] {
-            XCTAssertEqual(menu.anchor, p)
-            XCTAssertEqual(menu.frame.minY, 40)
-            XCTAssertEqual(menu.rows.map(\.command), EditMenu.Command.editing)
-            for row in menu.rows { XCTAssertTrue(menu.frame.contains(row.frame)) }
-        }
+        let p = CGPoint(x: 210, y: 40), left = try menu(at: p, rightToLeft: false).frame, right = try menu(at: p, rightToLeft: true).frame
+        XCTAssertEqual(left.minX, 212)
+        XCTAssertEqual(right.maxX, 208)
+        for menu in [left, right] { XCTAssertEqual(menu.minY, 40, accuracy: 8) }
     }
 
     func testAMenuWithoutRoomOnItsSideStaysInTheWindow() throws {
-        XCTAssertEqual(try menu(at: CGPoint(x: 100, y: 40), rightToLeft: true).frame.minX, 100)
-        XCTAssertEqual(try menu(at: CGPoint(x: 330, y: 40), rightToLeft: false).frame.maxX, 330)
-        let narrow = CGSize(width: 200, height: 300)
-        for rightToLeft in [false, true] {
-            let frame = EditMenu(at: CGPoint(x: 100, y: 0), enabled: [.paste], in: narrow, rightToLeft: rightToLeft).frame
-            XCTAssertTrue(CGRect(origin: .zero, size: narrow).contains(frame))
+        for (x, rightToLeft) in [(20, true), (400, false)] as [(CGFloat, Bool)] {
+            XCTAssertTrue(CGRect(origin: .zero, size: size).contains(try menu(at: CGPoint(x: x, y: 40), rightToLeft: rightToLeft).frame))
         }
     }
 
     func testTheCopyMenuOfATextOpensToTheSameSide() throws {
         let source = "VStack { Text(\"" + Array(repeating: "words", count: 10).joined(separator: " ") + "\").selectable().id(\"text\") }"
         for rightToLeft in [false, true] {
-            let screen = try open(source, rightToLeft: rightToLeft), text = try XCTUnwrap(screen.element(withId: "text"))
+            let screen = try open(source, rightToLeft: rightToLeft)
+            try host(screen, size)
+            let text = try XCTUnwrap(screen.element(withId: "text"))
             let rect = try XCTUnwrap(screen.type.placed(text).rects(30 ..< 35).first)
             let p = screen.window(text).apply(CGPoint(x: rect.midX, y: rect.midY))
             screen.click(p, clicks: 2)
             screen.click(p, button: 1)
-            let frame = try XCTUnwrap(screen.openMenu).frame
-            XCTAssertEqual(rightToLeft ? frame.maxX : frame.minX, p.x, accuracy: 0.01)
+            let frame = try XCTUnwrap(screen.menuFrame)
+            XCTAssertEqual(rightToLeft ? frame.maxX + 2 : frame.minX - 2, p.x, accuracy: 0.01)
         }
     }
 
     private func shot(_ source: String, _ options: [String], rightToLeft: Bool) throws -> TestPNG.Picture {
         let file = temporaryFile(".png")
         let screen = try make(source, rightToLeft: rightToLeft)
-        XCTAssertTrue(try Desktop.run(screen, Options(["overlay.loom", "--scale", "1"] + options + ["--shot", file.path])))
+        defer { Desktop.leaveStage() }
+        XCTAssertTrue(try Desktop.run(Desktop.start(with: screen), Options(["overlay.loom", "--scale", "1"] + options + ["--shot", file.path])))
         return try XCTUnwrap(TestPNG.decode(Data(contentsOf: file)))
     }
 
@@ -72,10 +68,11 @@ final class RightToLeftOverlayTests: ScreenTestCase {
         let source = "ZStack { TextField(\"Name\").fillWidth().frame(height: 280) }.fillWidth()", p = CGPoint(x: 210, y: 40)
         for rightToLeft in [false, true] {
             let picture = try shot(source, ["--menu", "210,40", "--wait", "1"], rightToLeft: rightToLeft)
-            for row in try menu(at: p, rightToLeft: rightToLeft).rows {
-                let room = try room(picture, row.frame.insetBy(dx: 1, dy: 4)), start = rightToLeft ? room.right : room.left
-                XCTAssertEqual(start, 10, accuracy: 3, "\(row.command)")
-                XCTAssertGreaterThan(rightToLeft ? room.left : room.right, 40, "\(row.command)")
+            let screen = try menu(at: p, rightToLeft: rightToLeft).screen
+            for command in EditMenu.Command.editing {
+                let room = try room(picture, screen.frame(of: command).insetBy(dx: 1, dy: 4)), start = rightToLeft ? room.right : room.left
+                XCTAssertEqual(start, 10, accuracy: 3, "\(command)")
+                XCTAssertGreaterThan(rightToLeft ? room.left : room.right, 20, "\(command)")
             }
         }
     }

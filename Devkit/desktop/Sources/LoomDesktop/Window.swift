@@ -147,9 +147,7 @@ func mouse(_ kind: UInt32, _ x: Float, _ y: Float, _ button: UInt32, _ clicks: U
     if kind == 5 {
         Desktop.documents?.menu?.close()
         Desktop.documents?.leavePopovers(at: p)
-        for open in [Desktop.screen].compactMap({ $0 }) + (Desktop.stage?.embeddedScreens ?? []) where open.showsMenu {
-            open.down(p, button: 0, clicks: 1, modifiers: 0)
-        }
+        if let screen = Desktop.screen, screen.showsMenu { screen.makeWay() }
         return
     }
     if let look = PointerLock.active {
@@ -311,7 +309,7 @@ private var fingerDrag = LoomFingerDrag()
 
 func finger(_ kind: UInt32, _ x: Float, _ y: Float) -> Bool {
     func document(at p: CGPoint) -> (screen: Screen, point: CGPoint, isInScroll: Bool)? {
-        guard PointerLock.active == nil, let screen = Desktop.screen, !screen.showsMenu else { return nil }
+        guard PointerLock.active == nil, let screen = Desktop.screen, !screen.awaitsMenu else { return nil }
         return Desktop.stage?.document(at: p) ?? (screen, Desktop.stage?.drawn(p, held: false) ?? p, false)
     }
     func send(_ kind: UInt32, _ p: CGPoint, button: UInt32 = 0, clicks: UInt32 = 1) { mouse(kind, Float(p.x), Float(p.y), button, clicks, 0) }

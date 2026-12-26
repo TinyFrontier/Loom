@@ -294,7 +294,7 @@ package final class LoomMenuMonitor: LoomEventMonitor {
     package init(over parent: LoomHostWindow?, crossings: Bool, owns: @escaping (LoomHostWindow) -> Bool, handle: @escaping (LoomInputEvent) -> LoomInputEvent?,
                  closeAll: @escaping () -> Void, close: @escaping () -> Void) {
         let input = LoomPortableInput.shared
-        monitors = [input.monitor([.keyDown, .primaryDown, .primaryUp, .secondaryDown, .secondaryUp, .otherDown, .moved, .scroll]) { handle($0) == nil },
+        monitors = [input.monitor([.keyDown, .primaryDown, .primaryUp, .secondaryDown, .secondaryDragged, .secondaryUp, .otherDown, .moved, .scroll]) { handle($0) == nil },
                     input.onDeactivation(closeAll)]
         if let parent { monitors.append(input.onKeyLoss(of: parent, closeAll)) }
         if let window = parent as? LoomViewWindow { monitors.append(input.onResize(of: window, closeAll)) }
