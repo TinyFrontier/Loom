@@ -1014,7 +1014,7 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func cursor(at p: CGPoint) -> UInt32? {
-        if painter.menu != nil { return 0 }
+        if awaitsMenu { return 0 }
         if let heldCursor, painter.textDrag?.isActive != true { return heldCursor }
         if painter.bar.shown != nil { return 0 }
         if let drag = painter.textDrag, drag.isActive { return drag.cursor }
@@ -2338,13 +2338,11 @@ public final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         guard painter.menu == nil else { return }
         if let child = keyboardChild { return child.openFocusedMenu() }
         guard let e = painter.field?.element ?? painter.timeEntry?.element ?? focused, !isBusy(e) else { return }
-        #if LOOM_PORTABLE
         if let field = painter.field, !KeyEntry.holds(e), !e.style.disabled, !Self.opensMenu(e) {
             guard let caret = caret(field.session, field.edit.caret..<field.edit.caret), let p = placement.inverse?.apply(CGPoint(x: caret.minX, y: caret.maxY)) else { return }
             menuPoint = p
             return editMenu(e, p, placing: false)
         }
-        #endif
         let p = layer(e).apply(CGPoint(x: e.layerFrame.width / 2, y: e.layerFrame.height / 2))
         guard let owner = Self.chain(e).first(where: Self.opensMenu), let action = owner.style.onMenu, !isBusy(owner), !yields(owner, at: p),
               let local = inside(p, of: owner) else { return }

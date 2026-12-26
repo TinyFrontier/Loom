@@ -139,7 +139,7 @@ extension Screen {
     public func scrollsContent(at p: CGPoint) -> Bool { hit(p, \.scrollsContent) != nil }
 
     public func fingerReach(at p: CGPoint, isInScroll: Bool) -> LoomFingerReach {
-        if showsMenu { return .scrolls }
+        if awaitsMenu { return .scrolls }
         if let child = child(p) { return child.fingerReach(at: child.local(p), isInScroll: isInScroll || scrollsContent(at: p)) }
         return LoomFingerReach(isInScroll: isInScroll, isInteractive: Self.interactive) { hit(p, $0)?.element }
     }

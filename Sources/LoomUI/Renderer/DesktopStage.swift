@@ -100,7 +100,6 @@ extension Screen: LoomViewSurface {
         images.hostIdentity = { [weak self] name in self?.hostingView?.images.flatMap { $0.handles(name) ? $0.contentIdentity(name) : nil } }
         painter.presentedElements = { [weak self] in self?.hostingView?.presentedElements ?? [] }
         painter.hostsContent = { [weak self] element in self?.hostingView?.hostsContent(of: element) == true }
-        painter.animations.pausedLoops = { [weak self] in self?.hostingView?.pausedLoops() }
         hostTooltip = { [weak self] point in self?.hostingView?.hostTooltips(at: point) }
         images.hostSize = { [weak self] name in
             guard let view = self?.hostingView else { return nil }
@@ -1069,7 +1068,6 @@ public final class DesktopStage: LoomWindowSystem {
     private var wasOccluded = false
     private var cancelRest: () -> Void = {}
     private var panes: [ObjectIdentifier: PlacedPane] = [:]
-    private var menuPresses: Set<UInt32> = []
     private weak var typedView: LoomHostView?
     private weak var editedView: LoomView?
     private weak var dropEditor: LoomTypesetEditor?
@@ -1853,7 +1851,6 @@ public final class DesktopStage: LoomWindowSystem {
     }
 
     public func takesKey(_ name: String, modifiers: UInt32) -> Bool {
-        if screen.showsMenu { return !screen.awaitsMenu && key(.keyDown, name, modifiers: modifiers).map(window.send) == true }
         if name == "tab", modifiers & 14 == 0, !isTyping, !screen.editing, entersPane(back: modifiers & 1 != 0) { return true }
         guard let event = offeredKey ?? key(.keyDown, name, modifiers: modifiers) else { return false }
         if !holdsText { window.applyResponder(for: event) }
@@ -1892,7 +1889,7 @@ public final class DesktopStage: LoomWindowSystem {
 
     public func menuTakesText(_ kind: UInt32, _ text: String) -> Bool {
         guard menuHearsText else { return false }
-        if kind == 1 { return !screen.showsMenu }
+        if kind == 1 { return true }
         let isSpace = text == " "
         guard kind == 0 || kind == Screen.repeatedText, isSpace || !LoomMenuNavigation.typed(text).isEmpty else { return false }
         let event = Input(.keyDown, in: window, at: window.mouseLocationOutsideOfEventStream)
@@ -1909,7 +1906,7 @@ public final class DesktopStage: LoomWindowSystem {
     }
 
     public func offersWheel(_ p: CGPoint, dx: Double, dy: Double, modifiers: UInt32 = 0) -> Bool {
-        RenderWindows.current.screen === screen && !screen.awaitsMenu && window.announce(notch(p, dx: dx, dy: dy, modifiers: modifiers))
+        RenderWindows.current.screen === screen && !screen.showsMenu && window.announce(notch(p, dx: dx, dy: dy, modifiers: modifiers))
     }
 
     public func turnsPicture(at p: CGPoint, dx: Double, dy: Double, modifiers: UInt32) -> Bool {
@@ -2075,16 +2072,6 @@ public final class DesktopStage: LoomWindowSystem {
 
     public func takesMouse(_ kind: UInt32, _ p: CGPoint, button: UInt32, clicks: UInt32 = 1, modifiers: UInt32 = 0) -> Bool {
         if kind == 1 { LoomPresentedWindow.presenter?.becameKey(window) }
-        switch kind {
-        case 1 where screen.awaitsMenu:
-            menuPresses.insert(button)
-            return false
-        case 1:
-            menuPresses.remove(button)
-            if screen.showsMenu { return window.send(input(kind, p, button: button, clicks: clicks, modifiers: modifiers)) }
-        case 2 where menuPresses.remove(button) != nil: return false
-        default: break
-        }
         let isHeld = window.isPressingText || LoomView.holdsOpeningPress && button == (kind == 0 ? 1 : 0)
         if kind == 1 || !isHeld, paneTakesMouse(kind, p, button: button, clicks: clicks, modifiers: modifiers) { return true }
         if kind == 1, window.focusTarget is PlacedPane { window.makeFirstResponder(nil) }

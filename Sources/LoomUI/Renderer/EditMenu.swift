@@ -50,7 +50,6 @@ extension Screen {
 
     public func makeWay() {
         settlePress()
-        endGlide()
         hideTooltips()
         closeEditMenus()
     }
