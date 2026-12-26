@@ -198,5 +198,17 @@ final class HostedPrimarySelectionTests: HostedEditorTestCase {
         XCTAssertEqual(editor.string, "one two\nthree four")
         XCTAssertEqual(page.runtime.value(of: "name"), .string("hello"))
     }
+
+    func testAMiddleClickOutsideTheMenuOfAFieldOnlyClosesIt() throws {
+        press(CGPoint(x: 40, y: 30))
+        press(CGPoint(x: 40, y: 30), button: 1)
+        XCTAssertTrue(stage.screen.showsMenu)
+        press(point(12), button: 2)
+        XCTAssertFalse(stage.screen.showsMenu)
+        XCTAssertEqual(pastes, 0)
+        XCTAssertFalse(stage.isTyping)
+        press(point(12), button: 2)
+        XCTAssertEqual(pastes, 1)
+    }
 }
 #endif
