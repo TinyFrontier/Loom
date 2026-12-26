@@ -147,9 +147,7 @@ func mouse(_ kind: UInt32, _ x: Float, _ y: Float, _ button: UInt32, _ clicks: U
     if kind == 5 {
         Desktop.documents?.menu?.close()
         Desktop.documents?.leavePopovers(at: p)
-        for open in [Desktop.screen].compactMap({ $0 }) + (Desktop.stage?.embeddedScreens ?? []) where open.showsMenu {
-            open.down(p, button: 0, clicks: 1, modifiers: 0)
-        }
+        if let screen = Desktop.screen, screen.showsMenu { screen.makeWay() }
         return
     }
     if let look = PointerLock.active {
