@@ -884,36 +884,33 @@ final class HostTests: ScreenTestCase {
 
     func testOpeningAnEditMenuOverUndoDoesNotUndoTheEdit() throws {
         let screen = try make("TextField(\"Name\").id(\"input\").frame(width: 240, height: 240)")
-        screen.frame(CGSize(width: 240, height: 240), scale: 1, time: 0)
+        try host(screen, CGSize(width: 240, height: 240))
         XCTAssertTrue(screen.focus(on: "input"))
         screen.type("a")
-        let point = CGPoint(x: 120, y: 48)
-        screen.down(point, button: 1, clicks: 1, modifiers: 0)
-        XCTAssertEqual(screen.openMenu?.command(at: point), .undo)
-        screen.up(point, button: 1, clicks: 1, modifiers: 0)
+        for kind: UInt32 in 1...2 { mouse(kind, 120, 48, 1, 1, 0) }
         XCTAssertEqual(screen.text("input"), "a")
         XCTAssertNotNil(screen.openMenu)
-        screen.click(point)
+        try screen.pick(.undo)
         XCTAssertEqual(screen.text("input"), "")
         XCTAssertNil(screen.openMenu)
     }
 
     func testArrowsStepThroughTheEnabledEditCommandsAndReturnRunsOne() throws {
         let screen = try make("TextField(\"Name\").id(\"input\").frame(width: 240, height: 240)")
-        screen.frame(CGSize(width: 240, height: 240), scale: 1, time: 0)
+        try host(screen, CGSize(width: 240, height: 240))
         XCTAssertTrue(screen.focus(on: "input"))
         screen.type("a")
         screen.down(CGPoint(x: 120, y: 48), button: 1, clicks: 1, modifiers: 0)
         for (key, command) in [("up", EditMenu.Command.selectAll), ("down", .undo), ("down", .paste), ("space", .paste), ("up", .undo)] {
-            screen.key(key, modifiers: 0)
-            XCTAssertEqual(screen.openMenu?.selected, command)
+            try pressKey(key)
+            XCTAssertEqual(screen.selectedCommand, command)
         }
-        screen.key("enter", modifiers: 0)
+        try pressKey("enter")
         XCTAssertNil(screen.openMenu)
         XCTAssertEqual(screen.text("input"), "")
         screen.down(CGPoint(x: 120, y: 48), button: 1, clicks: 1, modifiers: 0)
         XCTAssertNotNil(screen.openMenu)
-        screen.key("escape", modifiers: 0)
+        try pressKey("escape")
         XCTAssertNil(screen.openMenu)
         XCTAssertTrue(screen.editing)
     }
@@ -923,34 +920,32 @@ final class HostTests: ScreenTestCase {
         let screen = try make("TextField(\"Name\").id(\"input\").frame(width: 240, height: 240)")
         var session: UInt32 = 0
         screen.onFieldSync = { field, _ in session = field?.session ?? session }
-        screen.frame(size, scale: 1, time: 0)
+        try host(screen, size)
         XCTAssertTrue(screen.focus(on: "input"))
         screen.type("word")
-        func type(_ text: String, at time: Double) {
-            screen.frame(size, scale: 1, time: time)
-            screen.edit(0, session: session, range: nil, text: text, selected: nil)
-        }
+        func type(_ text: String) { for letter in text { typeText(0, session: session, text: String(letter)) } }
         func openMenu() {
             let letter = CGPoint(x: screen.caret(session, 1..<1)?.minX ?? 0, y: screen.caret(session, 1..<1)?.midY ?? 0)
             screen.click(CGPoint(x: letter.x - 2, y: letter.y), button: 1)
         }
         openMenu()
-        for (index, step) in [("p", EditMenu.Command.paste), ("c", .paste), ("se", .selectAll), ("lect a", .selectAll), (" ", .selectAll), (".", .selectAll)].enumerated() {
-            type(step.0, at: 1 + Double(index))
-            XCTAssertEqual(screen.openMenu?.selected, step.1, step.0)
+        for (text, command) in [("p", EditMenu.Command.paste), ("c", .paste), ("se", .selectAll), ("lect a", .selectAll), (" ", .selectAll), (".", .selectAll)] {
+            type(text)
+            XCTAssertEqual(screen.selectedCommand, command, text)
+            if !["se", "lect a"].contains(text) { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5)) }
         }
-        screen.key("space", modifiers: 0)
+        try pressKey("space")
         XCTAssertNotNil(screen.openMenu)
         XCTAssertEqual(screen.text("input"), "word")
-        screen.key("enter", modifiers: 0)
+        try pressKey("enter")
         XCTAssertNil(screen.openMenu)
         openMenu()
-        type("c", at: 10)
-        XCTAssertEqual(screen.openMenu?.selected, .cut)
-        type("o", at: 10.0625)
-        XCTAssertEqual(screen.openMenu?.selected, .copy)
-        screen.key("escape", modifiers: 0)
-        type("!", at: 11)
+        type("c")
+        XCTAssertEqual(screen.selectedCommand, .cut)
+        type("o")
+        XCTAssertEqual(screen.selectedCommand, .copy)
+        try pressKey("escape")
+        type("!")
         XCTAssertEqual(screen.text("input"), "!")
     }
 
@@ -960,19 +955,17 @@ final class HostTests: ScreenTestCase {
         var selected = 0
         child.onFieldSync = { field, _ in selected = field?.edit.selection.count ?? 0 }
         window.embedded = { $0 == "screen:child" ? child : nil }
-        window.frame(CGSize(width: 200, height: 400), scale: 1, time: 0)
+        try host(window, CGSize(width: 200, height: 400))
         let field = CGPoint(x: 100, y: 210)
         window.click(field, button: 1)
-        let menu = try XCTUnwrap(child.openMenu), row = try XCTUnwrap(menu.rows.first { $0.command == .selectAll }).frame
         XCTAssertNil(window.openMenu)
-        let all = CGPoint(x: row.midX, y: row.midY)
-        window.click(all)
+        try child.pick(.selectAll)
         XCTAssertNil(child.openMenu)
         window.frame(CGSize(width: 200, height: 400), scale: 1, time: 0.1)
         XCTAssertEqual(selected, 4)
         window.click(field, button: 1)
         XCTAssertNotNil(child.openMenu)
-        window.down(CGPoint(x: 5, y: 5), button: 0, clicks: 1, modifiers: 0)
+        mouse(1, 5, 5, 0, 1, 0)
         XCTAssertNil(child.openMenu)
     }
 

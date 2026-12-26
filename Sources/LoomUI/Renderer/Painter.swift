@@ -194,10 +194,9 @@ public final class Painter {
     var art: ((String, Canvas, CGRect) -> Bool)?
     var menu: EditMenu? {
         didSet {
-            if menu == nil, oldValue != nil { closingMenu = oldValue }
+            if oldValue?.panel !== menu?.panel { oldValue?.panel.close?() }
         }
     }
-    var closingMenu: EditMenu?
     #if LOOM_PORTABLE
     var inkScene: LoomInkScene?
     var leftFields: [Field] = []
@@ -389,7 +388,6 @@ public final class Painter {
         rowMoves.paint(on: canvas, at: time)
         if let next = overlays?(canvas) { again(next) }
         flightsPaint?(canvas)
-        editMenus(on: canvas)
     }
 
     func paintLifted(in rect: CGRect, _ radii: Radii, on canvas: Canvas) {
